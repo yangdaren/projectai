@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RAG智能问答系统 - 控制台</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+      background: #f5f7fa;
+      min-height: 100vh;
+    }
+
+    .navbar {
+      background: white;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      padding: 15px 30px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .navbar h2 {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .user-info {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+    }
+
+    .role-badge {
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .role-admin {
+      background: #fee;
+      color: #e74c3c;
+    }
+
+    .role-user {
+      background: #e3f2fd;
+      color: #2196f3;
+    }
+
+    .logout-btn {
+      padding: 8px 16px;
+      background: #f5f5f5;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    /* 复用之前的样式 */
+    .main-layout {
+      display: grid;
+      grid-template-columns: 320px 1fr 380px;
+      gap: 20px;
+    }
+
+    @media (max-width: 1100px) {
+      .main-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+      overflow: hidden;
+      margin-bottom: 20px;
+    }
+
+    .card-header {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 15px 20px;
+      font-weight: 600;
+    }
+
+    .card-body {
+      padding: 20px;
+    }
+
+    .upload-area {
+      border: 2px dashed #ddd;
+      border-radius: 12px;
+      padding: 30px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.3s;
+    }
+
+    .upload-area:hover {
+      border-color: #667eea;
+      background: #f8f9ff;
+    }
+
+    .document-list {
+      max-height: 400px;
+      overflow-y: auto;
+    }
+
+    .doc-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px;
+      border-bottom: 1px solid #eee;
+      cursor: pointer;
+    }
+
+    .doc-item.active {
+      background: #f8f9ff;
+      border-left: 3px solid #667eea;
+    }
+
+    .chat-container {
+      height: 450px;
+      overflow-y: auto;
+      padding: 20px;
+    }
+
+    .message {
+      margin-bottom: 20px;
+      display: flex;
+    }
+
+    .message.user {
+      justify-content: flex-end;
+    }
+
+    .message.assistant {
+      justify-content: flex-start;
+    }
+
+    .message-content {
+      max-width: 80%;
+      padding: 12px 16px;
+      border-radius: 18px;
+    }
+
+    .message.user .message-content {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+    }
+
+    .message.assistant .message-content {
+      background: #f1f1f1;
+      color: #333;
+    }
+
+    .input-area {
+      padding: 20px;
+      border-top: 1px solid #eee;
+      display: flex;
+      gap: 10px;
+    }
+
+    .input-area input {
+      flex: 1;
+      padding: 12px 16px;
+      border: 1px solid #ddd;
+      border-radius: 24px;
+    }
+
+    .input-area button {
+      padding: 12px 24px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      border: none;
+      border-radius: 24px;
+      cursor: pointer;
+    }
+
+    .retrieved-chunks {
+      max-height: 400px;
+      overflow-y: auto;
+    }
+
+    .chunk-item {
+      background: #f8f9fa;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+      border-left: 3px solid #667eea;
+    }
+
+    .admin-only {
+      border: 1px solid #e74c3c;
+    }
+
+    .admin-badge {
+      background: #e74c3c;
+      color: white;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 10px;
+      margin-left: 10px;
+    }
+  </style>
+</head>
+<body>
+<div class="navbar">
+  <h2>📚 RAG 智能问答系统</h2>
+  <div class="user-info">
+    <span>👤 <span id="username">-</span></span>
+    <span class="role-badge" id="roleBadge">-</span>
+    <button class="logout-btn" onclick="logout()">退出登录</button>
+  </div>
+</div>
+
+<div class="container">
+  <div class="main-layout">
+    <!-- 左侧 -->
+    <div class="card">
+      <div class="card-header">
+        📄 文档管理
+        <span id="adminUploadBadge" style="display: none;" class="admin-badge">仅管理员</span>
+      </div>
+      <div class="card-body">
+        <div class="upload-area" id="uploadArea">
+          <div>📁 点击或拖拽PDF文件上传</div>
+        </div>
+        <input type="file" id="fileInput" accept=".pdf" style="display: none;">
+        <div class="document-list" id="documentList">
+          <div class="empty-state" style="text-align: center; padding: 40px;">加载中...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中间 -->
+    <div class="card">
+      <div class="card-header">💬 智能问答</div>
+      <div class="chat-container" id="chatContainer">
+        <div class="empty-state" style="text-align: center; padding: 60px;">选择文档后开始提问</div>
+      </div>
+      <div class="input-area">
+        <input type="text" id="questionInput" placeholder="输入问题...">
+        <button id="askBtn" onclick="askQuestion()">发送</button>
+      </div>
+    </div>
+
+    <!-- 右侧 -->
+    <div class="card">
+      <div class="card-header">🔍 检索详情</div>
+      <div class="card-body">
+        <div id="retrievedChunks">
+          <div class="empty-state" style="text-align: center;">提问后显示相关段落</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const API_BASE = 'http://localhost:8080/api';
+  let currentDocumentId = null;
+  let documents = [];
+  let userRole = null;
+
+  function getAuthHeaders() {
+    const token = localStorage.getItem('auth_token');
+    const apiKey = localStorage.getItem('api_key');
+
+    if (token) {
+      return { 'Authorization': `Bearer ${token}` };
+    } else if (apiKey) {
+      return { 'X-API-Key': apiKey };
+    }
+    return {};
+  }
+
+  async function loadUserInfo() {
+    try {
+      const res = await fetch(`${API_BASE}/rag/me`, { headers: getAuthHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        document.getElementById('username').textContent = data.username;
+        userRole = data.authorities?.[0]?.replace('ROLE_', '') || 'USER';
+        const roleBadge = document.getElementById('roleBadge');
+        roleBadge.textContent = userRole;
+        roleBadge.className = `role-badge role-${userRole.toLowerCase()}`;
+
+        if (userRole === 'ADMIN') {
+          document.getElementById('adminUploadBadge').style.display = 'inline';
+        }
+      }
+    } catch (err) {
+      console.error('获取用户信息失败:', err);
+    }
+  }
+
+  async function loadDocuments() {
+    try {
+      const res = await fetch(`${API_BASE}/rag/documents`, { headers: getAuthHeaders() });
+      if (res.ok) {
+        documents = await res.json();
+        renderDocumentList();
+      }
+    } catch (err) {
+      console.error('加载文档失败:', err);
+    }
+  }
+
+  function renderDocumentList() {
+    if (documents.length === 0) {
+      document.getElementById('documentList').innerHTML = '<div class="empty-state">暂无文档</div>';
+      return;
+    }
+
+    document.getElementById('documentList').innerHTML = documents.map(doc => `
+                <div class="doc-item ${currentDocumentId === doc.documentId ? 'active' : ''}"
+                     onclick="selectDocument('${doc.documentId}')">
+                    <div class="doc-info">
+                        <div><strong>${escapeHtml(doc.fileName)}</strong></div>
+                        <div style="font-size: 12px; color: #888;">${doc.chunkCount}个段落</div>
+                    </div>
+                    ${userRole === 'ADMIN' ? `<button class="doc-delete" onclick="event.stopPropagation(); deleteDocument('${doc.documentId}')">🗑️</button>` : ''}
+                </div>
+            `).join('');
+  }
+
+  function selectDocument(docId) {
+    currentDocumentId = docId;
+    renderDocumentList();
+  }
+
+  async function deleteDocument(docId) {
+    if (!confirm('确定删除？')) return;
+    try {
+      const res = await fetch(`${API_BASE}/rag/documents/${docId}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders()
+      });
+      if (res.ok) {
+        if (currentDocumentId === docId) currentDocumentId = null;
+        await loadDocuments();
+      }
+    } catch (err) {
+      console.error('删除失败:', err);
+    }
+  }
+
+  async function uploadDocument(file) {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const res = await fetch(`${API_BASE}/rag/documents`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: formData
+      });
+      if (res.ok) {
+        await loadDocuments();
+      } else {
+        alert('上传失败，需要管理员权限');
+      }
+    } catch (err) {
+      console.error('上传失败:', err);
+    }
+  }
+
+  async function askQuestion() {
+    const question = document.getElementById('questionInput').value.trim();
+    if (!question) return;
+    if (!currentDocumentId) {
+      alert('请先选择文档');
+      return;
+    }
+
+    addMessage('user', question);
+    document.getElementById('questionInput').value = '';
+
+    try {
+      const res = await fetch(`${API_BASE}/rag/ask`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders()
+        },
+        body: JSON.stringify({
+          question: question,
+          documentId: currentDocumentId,
+          topK: 3
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        addMessage('assistant', data.answer);
+        displayRetrievedChunks(data.retrievedChunks);
+      } else {
+        addMessage('assistant', '请求失败: ' + res.status);
+      }
+    } catch (err) {
+      addMessage('assistant', '错误: ' + err.message);
+    }
+  }
+
+  function addMessage(role, content) {
+    const container = document.getElementById('chatContainer');
+    const empty = container.querySelector('.empty-state');
+    if (empty) empty.remove();
+
+    const div = document.createElement('div');
+    div.className = `message ${role}`;
+    div.innerHTML = `<div class="message-content">${escapeHtml(content)}</div>`;
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function displayRetrievedChunks(chunks) {
+    const container = document.getElementById('retrievedChunks');
+    if (!chunks || chunks.length === 0) {
+      container.innerHTML = '<div class="empty-state">无检索结果</div>';
+      return;
+    }
+
+    container.innerHTML = chunks.map((chunk, i) => `
+                <div class="chunk-item">
+                    <div>相似度: ${(chunk.similarity * 100).toFixed(1)}%</div>
+                    <div style="font-size: 13px; margin-top: 8px;">${escapeHtml(chunk.text.substring(0, 200))}...</div>
+                </div>
+            `).join('');
+  }
+
+  function logout() {
+    localStorage.removeItem('auth_token');
+    localStorage.removeItem('api_key');
+    localStorage.removeItem('username');
+    localStorage.removeItem('role');
+    window.location.href = '/web/login';
+  }
+
+  function escapeHtml(text) {
+    if (!text) return '';
+    return text.replace(/[&<>]/g, function(m) {
+      if (m === '&') return '&amp;';
+      if (m === '<') return '&lt;';
+      if (m === '>') return '&gt;';
+      return m;
+    });
+  }
+
+  // 初始化
+  loadUserInfo();
+  loadDocuments();
+
+  // 上传事件
+  const uploadArea = document.getElementById('uploadArea');
+  const fileInput = document.getElementById('fileInput');
+  uploadArea.onclick = () => fileInput.click();
+  uploadArea.ondrop = (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file && file.name.endsWith('.pdf')) uploadDocument(file);
+  };
+  uploadArea.ondragover = (e) => e.preventDefault();
+  fileInput.onchange = (e) => {
+    if (e.target.files[0]) uploadDocument(e.target.files[0]);
+    fileInput.value = '';
+  };
+
+  document.getElementById('questionInput').onkeypress = (e) => {
+    if (e.keyCode === 13) askQuestion();
+  };
+</script>
+</body>
+</html>

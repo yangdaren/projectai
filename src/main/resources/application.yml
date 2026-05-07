@@ -1,0 +1,57 @@
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          # GitHub OAuth 配置
+          github:
+            client-id: ${GITHUB_CLIENT_ID:your-github-client-id}
+            client-secret: ${GITHUB_CLIENT_SECRET:your-github-client-secret}
+            scope:
+              - read:user
+              - user:email
+          # Google OAuth 配置
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:your-google-client-id}
+            client-secret: ${GOOGLE_CLIENT_SECRET:your-google-client-secret}
+            scope:
+              - email
+              - profile
+          # 自定义 OAuth2 授权码模式
+          custom:
+            client-id: ${CUSTOM_CLIENT_ID:rag-client}
+            client-secret: ${CUSTOM_CLIENT_SECRET:rag-secret}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope:
+              - read
+              - write
+        provider:
+          custom:
+            authorization-uri: ${AUTH_SERVER_URL:http://localhost:9000}/oauth2/authorize
+            token-uri: ${AUTH_SERVER_URL:http://localhost:9000}/oauth2/token
+            user-info-uri: ${AUTH_SERVER_URL:http://localhost:9000}/userinfo
+            user-name-attribute: sub
+
+rag:
+  # 阿里云配置
+  api-key: ${DASHSCOPE_API_KEY:}  # 从环境变量读取
+  embedding-model: text-embedding-v3
+  llm-model: qwen-turbo
+
+  # RAG配置
+  chunk-size: 500          # 文本块大小（字符）
+  top-k: 3                 # 检索段落数
+  temperature: 0.1         # LLM温度参数
+
+  # 持久化配置
+  storage-path: ./rag_data  # 向量库存储路径
+
+  # 安全配置
+  security:
+    jwt-secret: my-very-secure-jwt-secret-key-for-rag-application-2024  # JWT密钥（至少32字符）
+    jwt-expiration: 86400000  # JWT过期时间（毫秒），默认24小时
+
+logging:
+  level:
+    com.rag: DEBUG

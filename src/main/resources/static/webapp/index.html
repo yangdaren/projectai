@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG智能问答系统 - 登录</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .login-container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            width: 100%;
+            max-width: 450px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+
+        .logo {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .logo h1 {
+            font-size: 2rem;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .logo p {
+            color: #666;
+            margin-top: 10px;
+        }
+
+        .input-group {
+            margin-bottom: 20px;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 14px 16px;
+            border: 1px solid #ddd;
+            border-radius: 12px;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+
+        .input-group input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102,126,234,0.1);
+        }
+
+        .login-btn {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        .login-btn:hover {
+            transform: translateY(-2px);
+        }
+
+        .divider {
+            text-align: center;
+            margin: 20px 0;
+            position: relative;
+        }
+
+        .divider::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: #ddd;
+        }
+
+        .divider span {
+            background: white;
+            padding: 0 15px;
+            position: relative;
+            color: #999;
+            font-size: 14px;
+        }
+
+        .oauth-buttons {
+            display: flex;
+            gap: 15px;
+            flex-direction: column;
+        }
+
+        .oauth-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 12px;
+            background: white;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-decoration: none;
+            color: #333;
+        }
+
+        .oauth-btn:hover {
+            background: #f8f9ff;
+            border-color: #667eea;
+        }
+
+        .api-key-area {
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 1px solid #eee;
+        }
+
+        .api-key-input {
+            display: flex;
+            gap: 10px;
+        }
+
+        .api-key-input input {
+            flex: 1;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 12px;
+        }
+
+        .error-msg {
+            color: #e74c3c;
+            font-size: 14px;
+            margin-top: 10px;
+            text-align: center;
+        }
+
+        .success-msg {
+            color: #27ae60;
+            font-size: 14px;
+            margin-top: 10px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+<div class="login-container">
+    <div class="logo">
+        <h1>📚 RAG 问答系统</h1>
+        <p>基于文档的智能问答</p>
+    </div>
+
+    <!-- 用户名密码登录 -->
+    <div class="input-group">
+        <input type="text" id="username" placeholder="用户名" value="user">
+    </div>
+    <div class="input-group">
+        <input type="password" id="password" placeholder="密码" value="user123">
+    </div>
+    <button class="login-btn" onclick="loginWithPassword()">登录</button>
+
+    <div class="divider">
+        <span>或</span>
+    </div>
+
+    <!-- OAuth2 登录 -->
+    <div class="oauth-buttons">
+        <a href="/oauth2/authorization/github" class="oauth-btn">
+            <span>🐙</span> 使用 GitHub 登录
+        </a>
+        <a href="/oauth2/authorization/google" class="oauth-btn">
+            <span>🔵</span> 使用 Google 登录
+        </a>
+    </div>
+
+    <!-- API Key 登录 -->
+    <div class="api-key-area">
+        <div class="api-key-input">
+            <input type="text" id="apiKey" placeholder="API Key" value="rag-api-key-2024-secure">
+            <button class="login-btn" style="width: auto; padding: 12px 20px;" onclick="loginWithApiKey()">API Key</button>
+        </div>
+    </div>
+
+    <div id="message"></div>
+</div>
+
+<script>
+    const API_BASE = 'http://localhost:8080/api';
+
+    function loginWithPassword() {
+        const username = document.getElementById('username').value;
+        const password = document.getElementById('password').value;
+
+        fetch(`${API_BASE}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.token) {
+                    localStorage.setItem('auth_token', data.token);
+                    localStorage.setItem('username', data.username);
+                    localStorage.setItem('role', data.role);
+                    window.location.href = '/web/dashboard';
+                } else {
+                    showMessage(data.error || '登录失败', 'error');
+                }
+            })
+            .catch(err => {
+                showMessage('网络错误：' + err.message, 'error');
+            });
+    }
+
+    function loginWithApiKey() {
+        const apiKey = document.getElementById('apiKey').value;
+
+        // 验证API Key并获取用户信息
+        fetch(`${API_BASE}/rag/me`, {
+            headers: { 'X-API-Key': apiKey }
+        })
+            .then(res => {
+                if (res.ok) {
+                    localStorage.setItem('api_key', apiKey);
+                    localStorage.setItem('auth_type', 'api_key');
+                    window.location.href = '/web/dashboard';
+                } else {
+                    showMessage('API Key 无效', 'error');
+                }
+            })
+            .catch(err => {
+                showMessage('验证失败：' + err.message, 'error');
+            });
+    }
+
+    function showMessage(msg, type) {
+        const msgDiv = document.getElementById('message');
+        msgDiv.className = type === 'error' ? 'error-msg' : 'success-msg';
+        msgDiv.textContent = msg;
+        setTimeout(() => {
+            msgDiv.textContent = '';
+        }, 3000);
+    }
+
+    // 检查是否已登录
+    const token = localStorage.getItem('auth_token');
+    const apiKey = localStorage.getItem('api_key');
+    if (token || apiKey) {
+        window.location.href = '/web/dashboard';
+    }
+</script>
+</body>
+</html>
