@@ -2,7 +2,10 @@ package com.ydr.rag.service;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
+import com.ydr.rag.config.RAGConfig;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import javax.annotation.PostConstruct;
 import java.io.*;
 import java.lang.reflect.Type;
 import java.util.*;
@@ -18,12 +21,24 @@ import java.util.concurrent.CopyOnWriteArrayList;
 @Component
 public class VectorStore {
 
+    @Autowired
+    private RAGConfig ragConfig;
+
     // 文档ID -> 文档中的所有向量条目
     private final Map<String, List<VectorEntry>> documentStore = new ConcurrentHashMap<>();
 
     // 存储路径
     private String storagePath;
     private final Gson gson = new Gson();
+
+    /**
+     * 启动时提前创建存储目录，确保 H2 数据库文件路径存在
+     */
+    @PostConstruct
+    public void init() {
+        this.storagePath = ragConfig.getStoragePath();
+        new File(storagePath).mkdirs();
+    }
 
     private static class VectorEntry implements Serializable {
         String id;

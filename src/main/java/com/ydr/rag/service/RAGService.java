@@ -1,16 +1,15 @@
 package com.ydr.rag.service;
 
-import com.alibaba.dashscope.aigc.generation.Generation;
-import com.alibaba.dashscope.aigc.generation.GenerationParam;
-import com.alibaba.dashscope.aigc.generation.GenerationResult;
-import com.alibaba.dashscope.common.Message;
+import com.alibaba.dashscope.aigc.multimodalconversation.MultiModalConversation;
+import com.alibaba.dashscope.aigc.multimodalconversation.MultiModalConversationParam;
+import com.alibaba.dashscope.aigc.multimodalconversation.MultiModalConversationResult;
+import com.alibaba.dashscope.common.MultiModalMessage;
 import com.alibaba.dashscope.common.Role;
 import com.ydr.rag.config.RAGConfig;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.util.Arrays;
-import java.util.List;
+import java.util.*;
 
 /**
  * RAG服务类
@@ -29,40 +28,45 @@ public class RAGService {
     private EmbeddingService embeddingService;
 
     /**
-     * 问答接口
+     * 问答接口 - 一次调用同时返回答案和检索结果
      */
-    public String ask(String question, String documentId, Integer topK) {
+    public AskResult ask(String question, String documentId, Integer topK) {
         int k = topK != null ? topK : config.getTopK();
 
         // 1. 问题转向量
         float[] queryVector = embeddingService.textToVector(question);
         if (queryVector == null) {
-            return "向量化失败，请稍后重试";
+            return new AskResult("向量化失败，请稍后重试", Collections.emptyList());
         }
 
-        // 2. 检索相关段落
+        // 2. 检索相关段落（只做一次）
         List<VectorStore.SearchResult> results = vectorStore.search(queryVector, k, documentId);
         if (results.isEmpty()) {
-            return "未找到相关内容，请确认文档已正确上传";
+            return new AskResult("未找到相关内容，请确认文档已正确上传", results);
         }
 
         // 3. 构建提示词
         String prompt = buildPrompt(question, results);
 
         // 4. 调用大模型
-        return callLLM(prompt);
+        String answer = callLLM(prompt);
+        return new AskResult(answer, results);
     }
 
     /**
-     * 获取检索结果（不调用LLM，用于调试）
+     * 问答结果（包含答案和检索段落）
      */
-    public List<VectorStore.SearchResult> retrieve(String question, String documentId, Integer topK) {
-        int k = topK != null ? topK : config.getTopK();
-        float[] queryVector = embeddingService.textToVector(question);
-        if (queryVector == null) {
-            return java.util.Collections.emptyList();
+    public static class AskResult {
+        private final String answer;
+        private final List<VectorStore.SearchResult> results;
+
+        public AskResult(String answer, List<VectorStore.SearchResult> results) {
+            this.answer = answer;
+            this.results = results;
         }
-        return vectorStore.search(queryVector, k, documentId);
+
+        public String getAnswer() { return answer; }
+        public List<VectorStore.SearchResult> getResults() { return results; }
     }
 
     private String buildPrompt(String question, List<VectorStore.SearchResult> results) {
@@ -86,29 +90,55 @@ public class RAGService {
 
     private String callLLM(String prompt) {
         try {
+            // 构建系统消息
+            Map<String, Object> systemContent = new HashMap<>();
+            systemContent.put("text", "你是一个专业的文档问答助手，严格基于提供的参考资料回答用户问题。");
+            MultiModalMessage systemMsg = MultiModalMessage.builder()
+                    .role(Role.SYSTEM.getValue())
+                    .content(Collections.singletonList(systemContent))
+                    .build();
+
+            // 构建用户消息
+            Map<String, Object> userContent = new HashMap<>();
+            userContent.put("text", prompt);
+            MultiModalMessage userMsg = MultiModalMessage.builder()
+                    .role(Role.USER.getValue())
+                    .content(Collections.singletonList(userContent))
+                    .build();
+
+            // 构建请求参数
+            MultiModalConversationParam param = MultiModalConversationParam.builder()
+                    .model(config.getLlmModel())
+                    .messages(Arrays.asList(systemMsg, userMsg))
+                    .parameters(Collections.singletonMap("temperature", config.getTemperature()))
+                    .build();
+
+            // 调用多模态接口（qwen3.8-max 等多模态模型必须用此接口）
+            MultiModalConversation conversation = new MultiModalConversation();
+            MultiModalConversationResult result = conversation.call(param);
+
+            return result.getOutput().getChoices().get(0).getMessage().getContent().get(0).get("text").toString();
+
+            /* 纯文本模型（如 qwen-turbo、qwen-plus）使用 Generation 接口：
             Message systemMsg = Message.builder()
                     .role(Role.SYSTEM.getValue())
                     .content("你是一个专业的文档问答助手，严格基于提供的参考资料回答用户问题。")
                     .build();
-
             Message userMsg = Message.builder()
                     .role(Role.USER.getValue())
                     .content(prompt)
                     .build();
-
             GenerationParam param = GenerationParam.builder()
                     .model(config.getLlmModel())
                     .messages(Arrays.asList(systemMsg, userMsg))
-//                    .temperature(config.getTemperature())
-                    .parameters(java.util.Collections.singletonMap("temperature", config.getTemperature()))// 低温度让回答更保守、准确
-                    .maxTokens(1500)//设置生成长度限制
-                    .resultFormat(GenerationParam.ResultFormat.MESSAGE) // 添加结果格式
+                    .parameters(Collections.singletonMap("temperature", config.getTemperature()))
+                    .maxTokens(1500)
+                    .resultFormat(GenerationParam.ResultFormat.MESSAGE)
                     .build();
-
             Generation generation = new Generation();
             GenerationResult result = generation.call(param);
-
             return result.getOutput().getChoices().get(0).getMessage().getContent();
+            */
 
         } catch (Exception e) {
             return "AI服务调用失败: " + e.getMessage();

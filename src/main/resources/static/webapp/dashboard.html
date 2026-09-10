@@ -296,7 +296,7 @@
       if (res.ok) {
         const data = await res.json();
         document.getElementById('username').textContent = data.username;
-        userRole = data.authorities?.[0]?.replace('ROLE_', '') || 'USER';
+        userRole = data.authorities?.[0]?.authority?.replace('ROLE_', '') || 'USER';
         const roleBadge = document.getElementById('roleBadge');
         roleBadge.textContent = userRole;
         roleBadge.className = `role-badge role-${userRole.toLowerCase()}`;

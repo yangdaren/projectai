@@ -5,7 +5,6 @@ import com.ydr.rag.model.AskResponse;
 import com.ydr.rag.model.DocumentInfo;
 import com.ydr.rag.service.DocumentService;
 import com.ydr.rag.service.RAGService;
-import com.ydr.rag.service.VectorStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -43,31 +42,26 @@ public class RAGController {
         String username = auth.getName();
 
         try {
-            String answer = ragService.ask(
+            // 一次调用同时获取答案和检索结果
+            RAGService.AskResult askResult = ragService.ask(
                     request.getQuestion(),
                     request.getDocumentId(),
                     request.getTopK()
             );
 
-            List<VectorStore.SearchResult> results = ragService.retrieve(
-                    request.getQuestion(),
-                    request.getDocumentId(),
-                    request.getTopK()
-            );
-
-            List<AskResponse.RetrievedChunk> chunks = results.stream()
+            List<AskResponse.RetrievedChunk> chunks = askResult.getResults().stream()
                     .map(r -> new AskResponse.RetrievedChunk(
                             r.getText(), r.getScore(), r.getDocumentId()))
                     .collect(Collectors.toList());
 
             long elapsed = System.currentTimeMillis() - startTime;
 
-            // 记录审计日志（可选）
+            // 记录审计日志
             System.out.printf("[AUDIT] User: %s, Question: %s, Elapsed: %dms%n",
                     username, request.getQuestion(), elapsed);
 
             return ResponseEntity.ok(AskResponse.success(
-                    request.getQuestion(), answer, chunks, elapsed));
+                    request.getQuestion(), askResult.getAnswer(), chunks, elapsed));
 
         } catch (Exception e) {
             return ResponseEntity.internalServerError()

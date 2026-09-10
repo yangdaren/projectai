@@ -1,4 +1,28 @@
 spring:
+  # H2 数据库配置
+  datasource:
+    url: jdbc:h2:file:./rag_data/ragdb;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  h2:
+    console:
+      enabled: true  # 开发环境可开启 H2 控制台
+      path: /h2-console
+  jpa:
+    hibernate:
+      ddl-auto: update  # 开发环境用 update，生产环境改为 none
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  # 文件上传大小限制
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+
   security:
     oauth2:
       client:
@@ -36,8 +60,8 @@ spring:
 rag:
   # 阿里云配置
   api-key: ${DASHSCOPE_API_KEY:}  # 从环境变量读取
-  embedding-model: text-embedding-v3
-  llm-model: qwen-turbo
+  embedding-model: qwen3.7-text-embedding
+  llm-model: qwen3.8-max
 
   # RAG配置
   chunk-size: 500          # 文本块大小（字符）
@@ -49,7 +73,7 @@ rag:
 
   # 安全配置
   security:
-    jwt-secret: my-very-secure-jwt-secret-key-for-rag-application-2024  # JWT密钥（至少32字符）
+    jwt-secret: ${JWT_SECRET:rag-dev-jwt-secret-key-2024-must-be-32chars}  # 生产环境务必通过环境变量覆盖
     jwt-expiration: 86400000  # JWT过期时间（毫秒），默认24小时
 
 logging:

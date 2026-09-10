@@ -1,17 +1,21 @@
 package com.ydr.rag.service;
 
 import com.ydr.rag.config.RAGConfig;
+import com.ydr.rag.entity.DocumentInfoEntity;
 import com.ydr.rag.model.DocumentInfo;
+import com.ydr.rag.repository.DocumentInfoRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+
 import java.io.InputStream;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * DocumentService  文档服务
  * 提供文档上传、处理、存储和检索功能
+ * 文档元信息持久化到数据库
  * @author ydr
  */
 @Service
@@ -29,8 +33,8 @@ public class DocumentService {
     @Autowired
     private EmbeddingService embeddingService;
 
-    // 文档元信息存储
-    private final Map<String, DocumentInfo> documentInfoMap = new ConcurrentHashMap<>();
+    @Autowired
+    private DocumentInfoRepository documentInfoRepository;
 
     /**
      * 上传并处理PDF文档
@@ -55,11 +59,11 @@ public class DocumentService {
             // 3. 存储到向量库
             vectorStore.addDocument(documentId, chunks, vectors);
 
-            // 4. 记录元信息
-            DocumentInfo info = new DocumentInfo(documentId, fileName, chunks.size(), fileSize);
-            documentInfoMap.put(documentId, info);
+            // 4. 持久化元信息到数据库
+            DocumentInfoEntity entity = new DocumentInfoEntity(documentId, fileName, chunks.size(), fileSize);
+            documentInfoRepository.save(entity);
 
-            return info;
+            return toDocumentInfo(entity);
         }
     }
 
@@ -67,14 +71,18 @@ public class DocumentService {
      * 获取所有文档列表
      */
     public List<DocumentInfo> listDocuments() {
-        return new ArrayList<>(documentInfoMap.values());
+        return documentInfoRepository.findAll().stream()
+                .map(this::toDocumentInfo)
+                .collect(Collectors.toList());
     }
 
     /**
      * 获取单个文档信息
      */
     public DocumentInfo getDocument(String documentId) {
-        return documentInfoMap.get(documentId);
+        return documentInfoRepository.findById(documentId)
+                .map(this::toDocumentInfo)
+                .orElse(null);
     }
 
     /**
@@ -83,17 +91,36 @@ public class DocumentService {
     public boolean deleteDocument(String documentId) {
         if (vectorStore.hasDocument(documentId)) {
             vectorStore.deleteDocument(documentId);
-            documentInfoMap.remove(documentId);
+            documentInfoRepository.deleteById(documentId);
             return true;
         }
         return false;
     }
 
     /**
-     * 初始化：加载已有文档
+     * 初始化：加载已有文档的向量数据
      */
     public void loadExistingDocuments() {
         vectorStore.setStoragePath(config.getStoragePath());
-        // 这里可以从磁盘扫描已有文档ID并加载
+        // 从数据库加载已有文档ID，恢复向量数据
+        List<String> documentIds = documentInfoRepository.findAll().stream()
+                .map(DocumentInfoEntity::getDocumentId)
+                .collect(Collectors.toList());
+        for (String docId : documentIds) {
+            vectorStore.loadFromDisk(docId);
+        }
+        System.out.println("已加载 " + documentIds.size() + " 个文档的向量数据");
+    }
+
+    /**
+     * 实体转模型对象
+     */
+    private DocumentInfo toDocumentInfo(DocumentInfoEntity entity) {
+        return new DocumentInfo(
+                entity.getDocumentId(),
+                entity.getFileName(),
+                entity.getChunkCount(),
+                entity.getFileSize()
+        );
     }
 }
