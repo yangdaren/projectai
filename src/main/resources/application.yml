@@ -7,7 +7,7 @@ spring:
     password:
   h2:
     console:
-      enabled: true  # 开发环境可开启 H2 控制台
+      enabled: ${H2_CONSOLE_ENABLED:false}  # 默认关闭，本地调试需要时置为 true
       path: /h2-console
   jpa:
     hibernate:
@@ -73,9 +73,27 @@ rag:
 
   # 安全配置
   security:
-    jwt-secret: ${JWT_SECRET:rag-dev-jwt-secret-key-2024-must-be-32chars}  # 生产环境务必通过环境变量覆盖
+    # 必须通过环境变量 JWT_SECRET 提供（至少32字符）；未配置时启动会生成随机密钥，
+    # 此时服务重启后已发放的 Token 全部失效（本地开发可用，生产环境必须显式配置）
+    jwt-secret: ${JWT_SECRET:}
     jwt-expiration: 86400000  # JWT过期时间（毫秒），默认24小时
+
+  # API Key 认证（供脚本/服务端调用，登录页也支持）
+  # 生产环境建议置 enabled: false 并统一使用 JWT，或替换成强随机 Key 后外置管理
+  api-keys:
+    enabled: true
+    keys:
+      # name 会记录在审计日志里；roles 逗号分隔
+      - key: "rag-api-key-2024-secure"
+        name: user1
+        roles: USER
+      - key: "rag-admin-key-2024-secure"
+        name: admin
+        roles: ADMIN,USER
+      - key: "rag-reader-key-2024-secure"
+        name: reader
+        roles: READER
 
 logging:
   level:
-    com.rag: DEBUG
+    com.ydr.rag: DEBUG

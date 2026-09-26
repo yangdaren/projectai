@@ -38,23 +38,11 @@ public class DocumentInfo {
     private long fileSize;
 
     // Constructors
-    public DocumentInfo(String documentId, String fileName, long chunkCount, long fileSize) {
+    public DocumentInfo(String documentId, String fileName, long chunkCount, long fileSize, Date uploadTime) {
         this.documentId = documentId;
         this.fileName = fileName;
         this.chunkCount = chunkCount;
         this.fileSize = fileSize;
-        this.uploadTime = new Date();
+        this.uploadTime = uploadTime != null ? uploadTime : new Date();
     }
-
-    // Getters and Setters
-//    public String getDocumentId() { return documentId; }
-//    public void setDocumentId(String documentId) { this.documentId = documentId; }
-//    public String getFileName() { return fileName; }
-//    public void setFileName(String fileName) { this.fileName = fileName; }
-//    public long getChunkCount() { return chunkCount; }
-//    public void setChunkCount(long chunkCount) { this.chunkCount = chunkCount; }
-//    public Date getUploadTime() { return uploadTime; }
-//    public void setUploadTime(Date uploadTime) { this.uploadTime = uploadTime; }
-//    public long getFileSize() { return fileSize; }
-//    public void setFileSize(long fileSize) { this.fileSize = fileSize; }
 }

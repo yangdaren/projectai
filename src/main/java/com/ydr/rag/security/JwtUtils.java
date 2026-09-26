@@ -8,7 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
-import java.util.Base64;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -23,6 +23,9 @@ public class JwtUtils {
 
     private static final Logger logger = LoggerFactory.getLogger(JwtUtils.class);
 
+    /** HMAC-SHA256 要求密钥至少 256 bit */
+    private static final int MIN_SECRET_LENGTH = 32;
+
     @Value("${rag.security.jwt-secret:}")
     private String jwtSecret;
 
@@ -34,22 +37,17 @@ public class JwtUtils {
     // 使用 @PostConstruct 确保密钥只初始化一次
     @javax.annotation.PostConstruct
     public void init() {
-        logger.info("=== JWT密钥初始化开始 ===");
-        logger.info("配置的jwtSecret: {}", jwtSecret != null && !jwtSecret.isEmpty() ? "[已配置] 长度: " + jwtSecret.length() : "[未配置]");
-        logger.info("配置的jwtExpiration: {}", jwtExpiration);
-        
-        if (jwtSecret != null && !jwtSecret.isEmpty() && jwtSecret.length() >= 32) {
-            signingKey = Keys.hmacShaKeyFor(jwtSecret.getBytes());
-            logger.info("✓ JWT密钥已成功配置，使用配置文件中的密钥");
-            logger.info("密钥Hash: {}", Integer.toHexString(signingKey.hashCode()));
+        String secret = jwtSecret == null ? "" : jwtSecret.trim();
+        if (secret.length() >= MIN_SECRET_LENGTH) {
+            signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+            logger.info("JWT密钥已从配置加载");
         } else {
-            // 如果没有配置，生成一个固定的随机密钥（仅用于开发环境）
+            // 未配置或长度不足时生成随机密钥，避免使用可预测的默认密钥
             signingKey = Keys.secretKeyFor(SignatureAlgorithm.HS256);
-            logger.error("⚠️ 未配置JWT密钥或密钥长度不足(<32)，使用随机密钥！");
-            logger.error("这会导致重启后所有已发放的token失效！");
-            logger.error("请在application.yml中配置: rag.security.jwt-secret (至少32字符)");
+            logger.warn("未配置 JWT_SECRET（或长度不足 {} 字符），已生成随机密钥；"
+                    + "服务重启后此前签发的 Token 全部失效，生产环境请通过环境变量 JWT_SECRET 配置",
+                    MIN_SECRET_LENGTH);
         }
-        logger.info("=== JWT密钥初始化完成 ===");
     }
 
     private SecretKey getSigningKey() {
@@ -57,18 +55,10 @@ public class JwtUtils {
     }
 
     public String generateToken(String username, String role) {
-        logger.debug("生成Token - username: {}, role: {}, 密钥Hash: {}", username, role, signingKey.hashCode());
         Map<String, Object> claims = new HashMap<>();
         claims.put("role", role);
         claims.put("username", username);
-
-        return Jwts.builder()
-                .setClaims(claims)
-                .setSubject(username)
-                .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + jwtExpiration))
-                .signWith(getSigningKey(), SignatureAlgorithm.HS256)
-                .compact();
+        return generateToken(username, claims);
     }
 
     public String generateToken(String username, Map<String, Object> extraClaims) {
@@ -100,17 +90,11 @@ public class JwtUtils {
 
     public boolean validateToken(String token) {
         try {
-            logger.debug("验证Token - 密钥Hash: {}", signingKey.hashCode());
-            logger.debug("Token前100字符: {}", token != null && token.length() > 100 ? token.substring(0, 100) + "..." : token);
             Jwts.parserBuilder().setSigningKey(getSigningKey()).build().parseClaimsJws(token);
-            logger.debug("Token验证成功");
             return true;
-        } catch (JwtException e) {
-            logger.error("Token验证失败 - JWT异常: {}", e.getMessage());
-            logger.error("当前密钥Hash: {}", Integer.toHexString(signingKey.hashCode()));
-            return false;
-        } catch (IllegalArgumentException e) {
-            logger.error("Token验证失败 - 参数异常: {}", e.getMessage());
+        } catch (JwtException | IllegalArgumentException e) {
+            // Token 过期或被篡改属于正常情况，不打 error 级别日志，也不输出 Token 内容
+            logger.debug("Token验证失败: {}", e.getMessage());
             return false;
         }
     }

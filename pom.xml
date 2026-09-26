@@ -45,13 +45,6 @@
             <artifactId>gson</artifactId>
         </dependency>
 
-        <!-- 文件上传支持 -->
-        <dependency>
-            <groupId>commons-fileupload</groupId>
-            <artifactId>commons-fileupload</artifactId>
-            <version>1.5</version>
-        </dependency>
-
         <!-- Lombok（可选，简化代码） -->
         <dependency>
             <groupId>org.projectlombok</groupId>

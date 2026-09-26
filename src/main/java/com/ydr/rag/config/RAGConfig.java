@@ -37,15 +37,15 @@ public class RAGConfig {
     private double temperature;
 
     /**
-     * 嵌入模型名称，默认使用text-embedding-v3
+     * 嵌入模型名称，取值需与百炼平台上的模型名一致
      */
-    @Value("${rag.embedding-model:text-embedding-v3}")
+    @Value("${rag.embedding-model:qwen3.7-text-embedding}")
     private String embeddingModel;
 
     /**
-     * 大语言模型名称，默认使用qwen-turbo
+     * 大语言模型名称，取值需与百炼平台上的模型名一致，多模态模型走 MultiModalConversation 接口
      */
-    @Value("${rag.llm-model:qwen-turbo}")
+    @Value("${rag.llm-model:qwen3.8-max}")
     private String llmModel;
 
     /**

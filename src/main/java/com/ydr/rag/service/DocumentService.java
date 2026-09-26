@@ -87,14 +87,24 @@ public class DocumentService {
 
     /**
      * 删除文档
+     * 数据库元信息与向量数据分别判断，任一存在即视为删除成功，
+     * 避免向量文件丢失后数据库记录永远删不掉
      */
     public boolean deleteDocument(String documentId) {
-        if (vectorStore.hasDocument(documentId)) {
-            vectorStore.deleteDocument(documentId);
-            documentInfoRepository.deleteById(documentId);
-            return true;
+        boolean existed = documentInfoRepository.existsById(documentId);
+        boolean hasVectors = vectorStore.hasDocument(documentId);
+
+        if (!existed && !hasVectors) {
+            return false;
         }
-        return false;
+
+        if (hasVectors) {
+            vectorStore.deleteDocument(documentId);
+        }
+        if (existed) {
+            documentInfoRepository.deleteById(documentId);
+        }
+        return true;
     }
 
     /**
@@ -120,7 +130,8 @@ public class DocumentService {
                 entity.getDocumentId(),
                 entity.getFileName(),
                 entity.getChunkCount(),
-                entity.getFileSize()
+                entity.getFileSize(),
+                entity.getUploadTime()
         );
     }
 }

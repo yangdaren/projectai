@@ -59,6 +59,10 @@ public class VectorStore {
         new File(path).mkdirs();
     }
 
+    private File fileFor(String documentId) {
+        return new File(storagePath, documentId + ".json");
+    }
+
     /**
      * 添加文档的所有向量
      * 支持向量的添加
@@ -84,15 +88,19 @@ public class VectorStore {
 
     /**
      * 在指定文档或所有文档中检索
-     * 支持在指定文档或所有文档中检索向量
+     * 指定了 documentId 但该文档不存在时返回空结果，不会退化成全库检索
      */
     public List<SearchResult> search(float[] queryVector, int topK, String documentId) {
         List<VectorEntry> allEntries = new ArrayList<>();
 
-        if (documentId != null && documentStore.containsKey(documentId)) {
-            allEntries.addAll(documentStore.get(documentId));
+        if (documentId != null && !documentId.trim().isEmpty()) {
+            List<VectorEntry> entries = documentStore.get(documentId);
+            if (entries == null) {
+                return Collections.emptyList();
+            }
+            allEntries.addAll(entries);
         } else {
-            // 搜索所有文档
+            // 未指定文档时搜索所有文档
             for (List<VectorEntry> entries : documentStore.values()) {
                 allEntries.addAll(entries);
             }
@@ -111,7 +119,7 @@ public class VectorStore {
 
         // 排序取TopK
         results.sort((a, b) -> Double.compare(b.getScore(), a.getScore()));
-        return results.subList(0, Math.min(topK, results.size()));
+        return new ArrayList<>(results.subList(0, Math.min(topK, results.size())));
     }
 
     private double cosineSimilarity(float[] a, float[] b) {
@@ -132,7 +140,7 @@ public class VectorStore {
     private void saveToDisk(String documentId) {
         if (storagePath == null) return;
 
-        try (Writer writer = new FileWriter(storagePath + "/" + documentId + ".json")) {
+        try (Writer writer = new FileWriter(fileFor(documentId))) {
             List<VectorEntry> entries = documentStore.get(documentId);
             gson.toJson(entries, writer);
         } catch (IOException e) {
@@ -144,16 +152,18 @@ public class VectorStore {
      * 从磁盘加载
      * 支持向量的加载
      */
-    @SuppressWarnings("unchecked")
     public void loadFromDisk(String documentId) {
         if (storagePath == null) return;
 
-        File file = new File(storagePath + "/" + documentId + ".json");
+        File file = fileFor(documentId);
         if (!file.exists()) return;
 
         try (Reader reader = new FileReader(file)) {
             Type type = new TypeToken<List<VectorEntry>>(){}.getType();
             List<VectorEntry> entries = gson.fromJson(reader, type);
+            if (entries == null || entries.isEmpty()) {
+                return;
+            }
             documentStore.put(documentId, new CopyOnWriteArrayList<>(entries));
         } catch (IOException e) {
             System.err.println("加载文档失败: " + e.getMessage());
@@ -175,8 +185,12 @@ public class VectorStore {
 
     public void deleteDocument(String documentId) {
         documentStore.remove(documentId);
-        File file = new File(storagePath + "/" + documentId + ".json");
-        if (file.exists()) file.delete();
+        if (storagePath == null) return;
+
+        File file = fileFor(documentId);
+        if (file.exists() && !file.delete()) {
+            System.err.println("删除向量文件失败: " + file.getAbsolutePath());
+        }
     }
 
     public static class SearchResult {

@@ -8,12 +8,12 @@
 - ✅ 文本向量化存储（Embedding）
 - ✅ 基于余弦相似度的语义检索
 - ✅ 大模型智能问答（通义千问 qwen3.8-max）
-- ✅ JWT / HTTP Basic / OAuth2 多认证方式
+- ✅ JWT / HTTP Basic / API Key / OAuth2 多认证方式
 - ✅ RBAC 角色权限控制（ADMIN / USER / READER）
 - ✅ H2 数据库持久化（文档元信息 + 用户管理）
 - ✅ 向量数据磁盘持久化（重启自动恢复）
 - ✅ Web 可视化管理界面
-- ✅ H2 数据库控制台（开发环境）
+- ✅ H2 数据库控制台（默认关闭，需显式开启）
 
 ## 技术栈
 
@@ -79,7 +79,7 @@ src/main/resources/
 # 阿里云百炼 API Key（必填）
 export DASHSCOPE_API_KEY=sk-xxxxxxxxxxxxxxxx
 
-# JWT 密钥（可选，未设置则使用默认开发密钥）
+# JWT 密钥（建议设置；未设置时每次启动生成随机密钥，重启后已签发的 Token 失效）
 export JWT_SECRET=your-secure-jwt-secret-at-least-32-chars
 ```
 
@@ -98,7 +98,7 @@ mvn spring-boot:run
 | 地址 | 说明 |
 |------|------|
 | http://localhost:8080/ | 自动跳转到登录页 |
-| http://localhost:8080/h2-console | H2 数据库控制台 |
+| http://localhost:8080/h2-console | H2 数据库控制台（需 `H2_CONSOLE_ENABLED=true` 开启） |
 | http://localhost:8080/api/rag/health | 健康检查（无需认证） |
 
 ### 4. 默认用户
@@ -110,6 +110,16 @@ mvn spring-boot:run
 | reader | reader123 | READER | 问答（只读） |
 
 首次启动时 `DataInitializer` 会自动创建默认用户。
+
+此外还支持 API Key 认证，Key 在 `application.yml` 的 `rag.api-keys` 中配置，默认提供三个开发用 Key：
+
+| API Key | 调用方 | 角色 |
+|---------|--------|------|
+| `rag-api-key-2024-secure` | user1 | USER |
+| `rag-admin-key-2024-secure` | admin | ADMIN |
+| `rag-reader-key-2024-secure` | reader | READER |
+
+请求时通过 `X-API-Key: <key>` 或 `Authorization: Bearer <key>` 传递；生产环境请替换为强随机 Key，或设置 `rag.api-keys.enabled: false` 关闭该认证方式。
 
 ### 5. H2 数据库连接
 
@@ -188,11 +198,15 @@ PDF 上传 → PDFChunker 提取文本 → 按配置字符数分块（句子边�
 | `rag.top-k` | `3` | 检索段落数 |
 | `rag.temperature` | `0.1` | LLM 温度参数 |
 | `rag.storage-path` | `./rag_data` | 向量数据存储路径 |
-| `rag.security.jwt-secret` | 开发默认值 | JWT 密钥（≥32 字符） |
+| `rag.security.jwt-secret` | 空 | JWT 密钥（≥32 字符），建议通过环境变量 `JWT_SECRET` 配置 |
+| `rag.api-keys.enabled` | `true` | 是否启用 API Key 认证 |
+| `rag.api-keys.keys` | 3 个开发 Key | API Key 列表（key / name / roles） |
+| `spring.h2.console.enabled` | `false` | 是否开启 H2 控制台（可用环境变量 `H2_CONSOLE_ENABLED` 打开）
 
 ## 注意事项
 
 1. **模型接口差异**：`qwen3.8-max` 等多模态模型需使用 `MultiModalConversation` 接口，纯文本模型（`qwen-turbo`、`qwen-plus`）使用 `Generation` 接口
-2. **JWT 密钥**：生产环境务必通过环境变量 `JWT_SECRET` 设置，不要使用默认值
+2. **JWT 密钥**：生产环境务必通过环境变量 `JWT_SECRET` 设置（≥32 字符）；未配置时启动会生成随机密钥，服务重启后已签发的 Token 全部失效
 3. **H2 数据库**：仅适用于开发环境，生产环境建议切换为 MySQL/PostgreSQL
 4. **文件上传限制**：默认 50MB，可在 `application.yml` 中调整
+5. **H2 控制台与默认口令**：H2 控制台默认关闭，本地调试可用 `H2_CONSOLE_ENABLED=true` 打开，生产环境不要开启；首次启动会写入 admin/user/reader 三个弱口令账号，上线前请修改

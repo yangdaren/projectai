@@ -273,7 +273,7 @@
 </div>
 
 <script>
-  const API_BASE = 'http://localhost:8080/api';
+  const API_BASE = '/api';
   let currentDocumentId = null;
   let documents = [];
   let userRole = null;
@@ -331,9 +331,9 @@
     document.getElementById('documentList').innerHTML = documents.map(doc => `
                 <div class="doc-item ${currentDocumentId === doc.documentId ? 'active' : ''}"
                      onclick="selectDocument('${doc.documentId}')">
-                    <div class="doc-info">
-                        <div><strong>${escapeHtml(doc.fileName)}</strong></div>
-                        <div style="font-size: 12px; color: #888;">${doc.chunkCount}个段落</div>
+                    <div class="doc-info" style="min-width: 0; overflow: hidden;">
+                        <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><strong>${escapeHtml(doc.fileName)}</strong></div>
+                        <div style="font-size: 12px; color: #888; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${formatUploadTime(doc.uploadTime)} · ${doc.chunkCount}个段落 · ${formatFileSize(doc.fileSize)}</div>
                     </div>
                     ${userRole === 'ADMIN' ? `<button class="doc-delete" onclick="event.stopPropagation(); deleteDocument('${doc.documentId}')">🗑️</button>` : ''}
                 </div>
@@ -374,7 +374,8 @@
       if (res.ok) {
         await loadDocuments();
       } else {
-        alert('上传失败，需要管理员权限');
+        const message = await res.text();
+        alert('上传失败: ' + (message || res.status));
       }
     } catch (err) {
       console.error('上传失败:', err);
@@ -408,6 +409,11 @@
 
       if (res.ok) {
         const data = await res.json();
+        if (data.success === false) {
+          addMessage('assistant', '处理失败: ' + (data.errorMessage || '未知错误'));
+          displayRetrievedChunks(data.retrievedChunks);
+          return;
+        }
         addMessage('assistant', data.answer);
         displayRetrievedChunks(data.retrievedChunks);
       } else {
@@ -451,6 +457,21 @@
     localStorage.removeItem('username');
     localStorage.removeItem('role');
     window.location.href = '/web/login';
+  }
+
+  function formatUploadTime(value) {
+    if (!value) return '未知时间';
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return '未知时间';
+    const pad = n => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function formatFileSize(bytes) {
+    if (!bytes || bytes <= 0) return '0 KB';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1024 / 1024).toFixed(1) + ' MB';
   }
 
   function escapeHtml(text) {

@@ -1,11 +1,11 @@
 package com.ydr.rag.service;
 
-import org.apache.commons.io.IOUtils;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.stereotype.Component;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -29,10 +29,7 @@ public class PDFChunker {
      */
     public String extractTextFromPDF(String pdfPath) throws IOException {
         try (PDDocument document = Loader.loadPDF(new File(pdfPath))) {
-            PDFTextStripper stripper = new PDFTextStripper();
-            String text = stripper.getText(document);
-            // 清理：合并多个换行和空格
-            return text.replaceAll("\\s+", " ").trim();
+            return extractText(document);
         }
     }
 
@@ -40,12 +37,16 @@ public class PDFChunker {
      * 从PDF输入流中提取全部文字
      */
     public String extractTextFromPDF(InputStream is) throws IOException {
-        try (PDDocument document = Loader.loadPDF(IOUtils.toByteArray(is) )) {
-            PDFTextStripper stripper = new PDFTextStripper();
-            String text = stripper.getText(document);
-            // 清理：合并多个换行和空格
-            return text.replaceAll("\\s+", " ").trim();
+        try (PDDocument document = Loader.loadPDF(readAllBytes(is))) {
+            return extractText(document);
         }
+    }
+
+    private String extractText(PDDocument document) throws IOException {
+        PDFTextStripper stripper = new PDFTextStripper();
+        String text = stripper.getText(document);
+        // 清理：合并多个换行和空格
+        return text.replaceAll("\\s+", " ").trim();
     }
 
     /**
@@ -59,6 +60,10 @@ public class PDFChunker {
      * 将长文本按指定字符数切分，尽量在句子边界处切
      */
     public List<String> splitIntoChunks(String text, int chunkSize) {
+        if (chunkSize <= 0) {
+            throw new IllegalArgumentException("chunkSize必须大于0，当前值: " + chunkSize);
+        }
+
         List<String> chunks = new ArrayList<>();
 
         if (text == null || text.isEmpty()) {
@@ -112,5 +117,18 @@ public class PDFChunker {
         }
 
         return lastBoundary == -1 ? end - 1 : lastBoundary;
+    }
+
+    /**
+     * 读取输入流的全部字节（Java 8 环境，避免引入 commons-io 依赖）
+     */
+    private byte[] readAllBytes(InputStream is) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int read;
+        while ((read = is.read(chunk)) != -1) {
+            buffer.write(chunk, 0, read);
+        }
+        return buffer.toByteArray();
     }
 }

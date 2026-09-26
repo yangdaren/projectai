@@ -20,7 +20,6 @@ import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/rag")
-@CrossOrigin(origins = "*")
 public class RAGController {
 
     @Autowired
@@ -49,12 +48,19 @@ public class RAGController {
                     request.getTopK()
             );
 
+            long elapsed = System.currentTimeMillis() - startTime;
+
+            // 向量化失败、模型调用失败等以 success=false 返回，便于前端区分
+            if (askResult.isError()) {
+                System.out.printf("[AUDIT] User: %s, Question: %s, Elapsed: %dms, Error: %s%n",
+                        username, request.getQuestion(), elapsed, askResult.getError());
+                return ResponseEntity.ok(AskResponse.error(request.getQuestion(), askResult.getError()));
+            }
+
             List<AskResponse.RetrievedChunk> chunks = askResult.getResults().stream()
                     .map(r -> new AskResponse.RetrievedChunk(
                             r.getText(), r.getScore(), r.getDocumentId()))
                     .collect(Collectors.toList());
-
-            long elapsed = System.currentTimeMillis() - startTime;
 
             // 记录审计日志
             System.out.printf("[AUDIT] User: %s, Question: %s, Elapsed: %dms%n",
@@ -130,11 +136,11 @@ public class RAGController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> getCurrentUser() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return ResponseEntity.ok(new HashMap<String, Object>() {{
-            put("username", auth.getName());
-            put("authenticated", auth.isAuthenticated());
-            put("authorities", auth.getAuthorities());
-        }});
+        Map<String, Object> currentUser = new HashMap<>();
+        currentUser.put("username", auth.getName());
+        currentUser.put("authenticated", auth.isAuthenticated());
+        currentUser.put("authorities", auth.getAuthorities());
+        return ResponseEntity.ok(currentUser);
     }
 
     /**

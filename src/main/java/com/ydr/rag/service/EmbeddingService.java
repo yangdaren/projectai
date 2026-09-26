@@ -3,7 +3,8 @@ package com.ydr.rag.service;
 import com.alibaba.dashscope.embeddings.TextEmbedding;
 import com.alibaba.dashscope.embeddings.TextEmbeddingParam;
 import com.alibaba.dashscope.embeddings.TextEmbeddingResult;
-import com.alibaba.dashscope.exception.NoApiKeyException;
+import com.ydr.rag.config.RAGConfig;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -13,14 +14,17 @@ import java.util.List;
 /**
  * 文本向量化服务
  * 调用阿里云百炼Embedding API，将文本转成浮点数向量
- * API Key 由 RAGConfig 统一初始化，本服务直接使用
+ * API Key 与模型名由 RAGConfig 统一提供
  * @author ydr
  */
 @Service
 public class EmbeddingService {
 
-    // 向量维度（text-embedding-v3是1024维，v2/v4是1536维）
-    private static final int VECTOR_DIMENSION = 1024;
+    /** DashScope 单次请求最多支持 10 条文本 */
+    private static final int BATCH_SIZE = 10;
+
+    @Autowired
+    private RAGConfig config;
 
     /**
      * 单条文本转向量
@@ -28,87 +32,54 @@ public class EmbeddingService {
      * @return 浮点数向量（float数组）
      */
     public float[] textToVector(String text) {
-        try {
-            // 构建请求参数
-            TextEmbeddingParam param = TextEmbeddingParam.builder()
-                    .model("qwen3.7-text-embedding")  // 推荐用v3，性价比高
-                    .texts(Collections.singletonList(text))
-                    .build();
-
-            // 调用API
-            TextEmbedding embedding = new TextEmbedding();
-            TextEmbeddingResult result = embedding.call(param);
-
-            // 提取向量（API返回的是List<Double>，转成float[]）
-            List<Double> doubleVector = result.getOutput().getEmbeddings()
-                    .get(0).getEmbedding();
-
-            float[] floatVector = new float[doubleVector.size()];
-            for (int i = 0; i < doubleVector.size(); i++) {
-                floatVector[i] = doubleVector.get(i).floatValue();
-            }
-
-            return floatVector;
-
-        } catch (NoApiKeyException e) {
-            System.err.println("API Key错误: " + e.getMessage());
-            e.printStackTrace();
-            return null;
-        }
+        List<float[]> vectors = batchTextToVector(Collections.singletonList(text));
+        return vectors.get(0);
     }
 
     /**
      * 批量文本转向量（推荐，减少API调用次数）
-     * DashScope API 限制每次最多 10 个文本，自动分批处理
+     * 自动按 10 条一批调用，任一批次失败即整体抛出，避免返回数量不一致的向量
      * @param texts 文本列表
-     * @return 向量列表
+     * @return 与输入文本顺序一致的向量列表
      */
     public List<float[]> batchTextToVector(List<String> texts) {
         List<float[]> vectors = new ArrayList<>();
+        if (texts == null || texts.isEmpty()) {
+            return vectors;
+        }
 
-        // DashScope API 限制每次最多 10 个文本
-        int batchSize = 10;
+        for (int i = 0; i < texts.size(); i += BATCH_SIZE) {
+            List<String> batch = texts.subList(i, Math.min(i + BATCH_SIZE, texts.size()));
 
-        for (int i = 0; i < texts.size(); i += batchSize) {
-            // 获取当前批次的文本
-            List<String> batch = texts.subList(i, Math.min(i + batchSize, texts.size()));
+            TextEmbeddingParam param = TextEmbeddingParam.builder()
+                    .model(config.getEmbeddingModel())
+                    .texts(batch)
+                    .build();
 
+            TextEmbeddingResult result;
             try {
-                TextEmbeddingParam param = TextEmbeddingParam.builder()
-                        .model("qwen3.7-text-embedding")
-                        .texts(batch)
-                        .build();
+                result = new TextEmbedding().call(param);
+            } catch (Exception e) {
+                // 包含未配置 API Key、网络异常、模型名错误等情况，统一带上批次信息抛出
+                throw new IllegalStateException("文本向量化失败（第 " + (i + 1) + "-"
+                        + Math.min(i + BATCH_SIZE, texts.size()) + " 条）: " + e.getMessage(), e);
+            }
 
-                TextEmbedding embedding = new TextEmbedding();
-                TextEmbeddingResult result = embedding.call(param);
-
-                // 遍历所有结果
-                for (int j = 0; j < result.getOutput().getEmbeddings().size(); j++) {
-                    List<Double> doubleVector = result.getOutput().getEmbeddings()
-                            .get(j).getEmbedding();
-                    float[] floatVector = new float[doubleVector.size()];
-                    for (int k = 0; k < doubleVector.size(); k++) {
-                        floatVector[k] = doubleVector.get(k).floatValue();
-                    }
-                    vectors.add(floatVector);
+            for (int j = 0; j < result.getOutput().getEmbeddings().size(); j++) {
+                List<Double> doubleVector = result.getOutput().getEmbeddings().get(j).getEmbedding();
+                float[] floatVector = new float[doubleVector.size()];
+                for (int k = 0; k < doubleVector.size(); k++) {
+                    floatVector[k] = doubleVector.get(k).floatValue();
                 }
-
-                System.out.println("已处理 " + Math.min(i + batchSize, texts.size()) + "/" + texts.size() + " 个文本块");
-
-            } catch (NoApiKeyException e) {
-                System.err.println("API Key错误: " + e.getMessage());
-                e.printStackTrace();
+                vectors.add(floatVector);
             }
         }
 
+        if (vectors.size() != texts.size()) {
+            throw new IllegalStateException("向量化结果数量与文本数量不一致: "
+                    + vectors.size() + " != " + texts.size());
+        }
+
         return vectors;
-    }
-
-
-    /**
-     * 获取向量维度
-     */
-    public int getVectorDimension() {
-        return VECTOR_DIMENSION;
     }
 }

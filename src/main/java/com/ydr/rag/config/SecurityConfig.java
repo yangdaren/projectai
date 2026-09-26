@@ -4,6 +4,8 @@ import com.ydr.rag.entity.UserEntity;
 import com.ydr.rag.repository.UserRepository;
 import com.ydr.rag.security.JwtAuthenticationFilter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableGlobalMethodSecurity;
@@ -21,7 +23,9 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Security configuration for the application.
@@ -40,8 +44,22 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private ApiKeyProperties apiKeyProperties;
+
+    @Value("${spring.h2.console.enabled:false}")
+    private boolean h2ConsoleEnabled;
+
     @Override
     protected void configure(HttpSecurity http) throws Exception {
+        List<String> permitAllPaths = new ArrayList<>(Arrays.asList(
+                "/api/auth/**", "/api/rag/health", "/", "/web/**", "/webapp/**"
+        ));
+        if (h2ConsoleEnabled) {
+            // 仅当显式开启 H2 控制台时才放行（本地调试用，生产环境不要开启）
+            permitAllPaths.add("/h2-console/**");
+        }
+
         http
                 .csrf().disable()
                 .cors().configurationSource(corsConfigurationSource())
@@ -49,16 +67,35 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
                 .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 .and()
                 .authorizeRequests()
-                .antMatchers("/api/auth/**", "/api/rag/health", "/api/rag/public/**", "/h2-console/**", "/", "/web/**", "/webapp/**").permitAll()
+                .antMatchers(permitAllPaths.toArray(new String[0])).permitAll()
                 .antMatchers("/api/rag/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
                 .and()
-                .httpBasic()
-                .and()
-                // 允许 H2 控制台使用 iframe
-                .headers().frameOptions().disable()
-                .and()
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .httpBasic();
+
+        if (h2ConsoleEnabled) {
+            // 允许 H2 控制台使用 iframe
+            http.headers().frameOptions().disable();
+        }
+
+        http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
+        // API Key 认证（可选）：注册在 JWT 过滤器之前，先尝试用 API Key 认证
+        if (apiKeyProperties.isEnabled() && !apiKeyProperties.getKeys().isEmpty()) {
+            http.addFilterBefore(new ApiKeyAuthenticationFilter(apiKeyProperties),
+                    JwtAuthenticationFilter.class);
+        }
+    }
+
+    /**
+     * JwtAuthenticationFilter 是 @Component，Spring Boot 会自动把它注册成全局 Servlet Filter，
+     * 这里显式关闭自动注册，只保留安全过滤链中的那一份
+     */
+    @Bean
+    public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration(JwtAuthenticationFilter filter) {
+        FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

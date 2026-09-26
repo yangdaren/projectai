@@ -11,31 +11,36 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
  * API Key 认证过滤器
- * 支持两种方式传递API Key：
+ * Key 与角色来自配置文件（rag.api-keys），支持两种传递方式：
  * 1. Header: X-API-Key
- * 2. Header: Authorization: Bearer <api-key>
+ * 2. Header: Authorization: Bearer &lt;api-key&gt;
+ *
+ * 注意：本类刻意不加 @Component，由 SecurityConfig 手动实例化并加入安全过滤链，
+ * 否则 Spring Boot 会把它同时注册成全局 Servlet Filter
  * @author ydr
  */
 public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
-    // 预置的API Key（实际生产应从数据库读取）
-    private static final Map<String, ApiKeyInfo> VALID_API_KEYS = new ConcurrentHashMap<>();
+    private static final String BEARER_PREFIX = "Bearer ";
 
-    static {
-        // 初始化API Key（实际应从配置文件或数据库读取）
-        VALID_API_KEYS.put("rag-api-key-2024-secure",
-                new ApiKeyInfo("user1", Arrays.asList("USER")));
-        VALID_API_KEYS.put("rag-admin-key-2024-secure",
-                new ApiKeyInfo("admin", Arrays.asList("ADMIN", "USER")));
-        VALID_API_KEYS.put("rag-reader-key-2024-secure",
-                new ApiKeyInfo("reader", Arrays.asList("READER")));
+    private final Map<String, ApiKeyProperties.ApiKey> keyIndex;
+
+    public ApiKeyAuthenticationFilter(ApiKeyProperties properties) {
+        Map<String, ApiKeyProperties.ApiKey> index = new HashMap<>();
+        for (ApiKeyProperties.ApiKey apiKey : properties.getKeys()) {
+            if (apiKey.getKey() != null && !apiKey.getKey().trim().isEmpty()) {
+                index.put(apiKey.getKey().trim(), apiKey);
+            }
+        }
+        this.keyIndex = Collections.unmodifiableMap(index);
     }
 
     @Override
@@ -43,58 +48,41 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
 
-        // 尝试从多个位置获取API Key
         String apiKey = extractApiKey(request);
+        ApiKeyProperties.ApiKey matched = apiKey == null ? null : keyIndex.get(apiKey);
 
-        if (apiKey != null && VALID_API_KEYS.containsKey(apiKey)) {
-            ApiKeyInfo apiKeyInfo = VALID_API_KEYS.get(apiKey);
-
-            // 创建认证信息
-            List<SimpleGrantedAuthority> authorities = apiKeyInfo.getRoles().stream()
-                    .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
-                    .collect(Collectors.toList());
-
-            UsernamePasswordAuthenticationToken authentication =
-                    new UsernamePasswordAuthenticationToken(apiKeyInfo.getUsername(), null, authorities);
-
+        if (matched != null) {
+            // principal 使用调用方名称，避免把 Key 本身写进日志
+            UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                    matched.getName(), null, toAuthorities(matched.getRoles()));
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
 
         filterChain.doFilter(request, response);
     }
 
+    private List<SimpleGrantedAuthority> toAuthorities(String roles) {
+        if (roles == null || roles.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        return Arrays.stream(roles.split(","))
+                .map(String::trim)
+                .filter(role -> !role.isEmpty())
+                .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
+                .collect(Collectors.toList());
+    }
+
     private String extractApiKey(HttpServletRequest request) {
-        // 方式1: X-API-Key Header
         String apiKey = request.getHeader("X-API-Key");
-        if (apiKey != null && !apiKey.isEmpty()) {
-            return apiKey;
+        if (apiKey != null && !apiKey.trim().isEmpty()) {
+            return apiKey.trim();
         }
 
-        // 方式2: Authorization: Bearer <token>
         String authHeader = request.getHeader("Authorization");
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            return authHeader.substring(7);
-        }
-
-        // 方式3: Query参数 ?api_key=xxx
-        apiKey = request.getParameter("api_key");
-        if (apiKey != null && !apiKey.isEmpty()) {
-            return apiKey;
+        if (authHeader != null && authHeader.startsWith(BEARER_PREFIX)) {
+            return authHeader.substring(BEARER_PREFIX.length()).trim();
         }
 
         return null;
-    }
-
-    private static class ApiKeyInfo {
-        private final String username;
-        private final List<String> roles;
-
-        ApiKeyInfo(String username, List<String> roles) {
-            this.username = username;
-            this.roles = roles;
-        }
-
-        public String getUsername() { return username; }
-        public List<String> getRoles() { return roles; }
     }
 }
